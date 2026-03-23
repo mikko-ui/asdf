@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+    <meta charset="utf-8">
+    <title>Etelä-Karjalan paloasemat ja kalusto</title>
+    <meta name="viewport" content="initial-scale=1,maximum-scale=1,user-scalable=no">
+    <link href="https://api.mapbox.com/mapbox-gl-js/v2.15.0/mapbox-gl.css" rel="stylesheet">
+    <script src="https://api.mapbox.com/mapbox-gl-js/v2.15.0/mapbox-gl.js"></script>
+    <style>
+        body { margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        #map { position: absolute; top: 0; bottom: 0; width: 100%; }
+        .info-panel {
+            position: absolute; top: 10px; left: 10px; z-index: 1;
+            background: rgba(255, 255, 255, 0.95); padding: 15px; border-radius: 8px;
+            box-shadow: 0 0 15px rgba(0,0,0,0.2); width: 280px; max-height: 80vh; overflow-y: auto;
+        }
+        .instructions { font-size: 0.85em; margin-top: 10px; color: #333; border-top: 1px solid #ddd; padding-top: 10px; }
+        .station-title { font-weight: bold; color: #d32f2f; font-size: 1.1em; display: block; }
+        .equipment-list { font-size: 0.8em; background: #f4f4f4; padding: 8px; border-radius: 4px; margin-top: 10px; border-left: 3px solid #d32f2f; }
+        .distance-badge { font-weight: bold; color: #007cff; }
+    </style>
+</head>
+<body>
+
+<div class="info-panel" id="panel">
+    <div id="status"><b>Etelä-Karjalan pelastuslaitos</b><br>Salli sijainti nähdäksesi reitit asemille.</div>
+    <div id="route-info" class="instructions"></div>
+</div>
+<div id="map"></div>
+
+<script>
+    // --- MUISTA LISÄTÄ OMA MAPBOX TOKEN TÄHÄN ---
+    mapboxgl.accessToken = 'pk.eyJ1Ijoicm9ib3R0aXVra28iLCJhIjoiY21sa3B6NGZwMDd0eDNkc2RpeXJ6emdsMSJ9.7F6_EHeHcW0YQ0R7xyi-'
+
+
+    const map = new mapboxgl.Map({
+        container: 'map',
+        style: 'mapbox://styles/mapbox/streets-v12',
+        center: [28.5, 61.1],
+        zoom: 8
+    });
+
+    let userCoords = null;
+
+    // Asemien tiedot ja kalusto
+    const stations = [
+        { name: "Lappeenrannan paloasema", address: "Lavisankatu 1", coords: [28.1915, 61.0445], equipment: "Pelastusauto EK101, Säiliöauto EK103, Tikasauto EK106, Raskas pelastusauto EK105" },
+        { name: "Imatran paloasema", address: "Vuoksenniskantie 64", coords: [28.8358, 61.2335], equipment: "Pelastusauto EK201, Säiliöauto EK203, Ambulanssit EK221 & EK222" },
+        { name: "Joutsenon paloasema", address: "Koulutie 8", coords: [28.5085, 61.1171], equipment: "Pelastusauto EK151, Säiliöauto EK153, Miehistöauto EK157" },
+        { name: "Ruokolahden paloasema", address: "Paloasementie 1", coords: [28.8242, 61.2861], equipment: "Pelastusauto EK301, Säiliöauto EK303" },
+        { name: "Parikkalan paloasema", address: "Paloasementie 1", coords: [29.5028, 61.5505], equipment: "Pelastusauto EK401, Säiliöauto EK403, Ambulanssi EK421" },
+        { name: "Simpeleen paloasema", address: "Nivankatu 1", coords: [29.3562, 61.4312], equipment: "Pelastusauto EK451, Säiliöauto EK453" },
+        { name: "Taipalsaaren paloasema", address: "Muukkolantie 7", coords: [28.3033, 61.1308], equipment: "Pelastusauto EK121, Säiliöauto EK123 (VPK)" },
+        { name: "Lemin paloasema", address: "Toukkalantie 3", coords: [27.8066, 61.0614], equipment: "Pelastusauto EK131, Miehistöauto EK137 (VPK)" },
+        { name: "Luumäen paloasema", address: "Paloasementie 2", coords: [27.5583, 60.9221], equipment: "Pelastusauto EK141, Säiliöauto EK143, Ambulanssi EK141" },
+        { name: "Savitaipaleen paloasema", address: "Paloasementie 1", coords: [27.6833, 61.1983], equipment: "Pelastusauto EK351, Säiliöauto EK353, Ambulanssi EK321" },
+        { name: "Savitaipaleen paloasema", address: "Paloasementie 1", coords: [28.237887, 61.057333], equipment: "Pelastusauto EK351, Säiliöauto EK353, Ambulanssi EK321" }    
+    ];
+
+    // Lisätään asemat kartalle heti
+    stations.forEach(s => {
+        const marker = new mapboxgl.Marker({ color: '#d32f2f' })
+            .setLngLat(s.coords)
+            .addTo(map);
+
+        marker.getElement().addEventListener('click', () => {
+            showStationInfo(s);
+        });
+    });
+
+    // Haetaan käyttäjän sijainti
+    navigator.geolocation.getCurrentPosition(position => {
+        userCoords = [position.coords.longitude, position.coords.latitude];
+        document.getElementById('status').innerHTML = "<b>Sijaintisi on tiedossa.</b><br>Klikkaa asemaa nähdäksesi kaluston ja reitin.";
+        new mapboxgl.Marker({ color: '#007cff' }).setLngLat(userCoords).addTo(map);
+    });
+
+    async function showStationInfo(station) {
+        // Päivitetään perustiedot ja kalusto paneeliin
+        document.getElementById('status').innerHTML = `
+            <span class="station-title">${station.name}</span>
+            <small>${station.address}</small>
+            <div class="equipment-list">
+                <strong>Asemakohtainen kalusto:</strong><br>
+                ${station.equipment}
+            </div>
+        `;
+
+        // Jos sijainti on tiedossa, haetaan reitti
+        if (userCoords) {
+            const query = await fetch(
+                `https://api.mapbox.com/directions/v5/mapbox/driving/${userCoords[0]},${userCoords[1]};${station.coords[0]},${station.coords[1]}?geometries=geojson&access_token=${mapboxgl.accessToken}`
+            );
+            const json = await query.json();
+            const data = json.routes[0];
+
+            // Piirretään reitti
+            const geojson = {
+                type: 'Feature', geometry: data.geometry
+            };
+
+            if (map.getSource('route')) {
+                map.getSource('route').setData(geojson);
+            } else {
+                map.addLayer({
+                    id: 'route', type: 'line', source: { type: 'geojson', data: geojson },
+                    layout: { 'line-join': 'round', 'line-cap': 'round' },
+                    paint: { 'line-color': '#007cff', 'line-width': 5, 'line-opacity': 0.6 }
+                });
+            }
+
+            document.getElementById('route-info').innerHTML = `
+                <p>Etäisyys: <span class="distance-badge">${(data.distance / 1000).toFixed(1)} km</span><br>
+                Arvioitu ajoaika: <b>${Math.floor(data.duration / 60)} min</b></p>
+            `;
+        }
+
+        map.flyTo({ center: station.coords, zoom: 12 });
+    }
+
+    map.addControl(new mapboxgl.NavigationControl(), 'bottom-right');
+</script>
+
+</body>
+</html>
+
